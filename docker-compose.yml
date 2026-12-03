@@ -1,0 +1,18 @@
+services:
+  helpdesk:
+    build: .
+    container_name: helpdesk
+    restart: unless-stopped
+    ports:
+      - "80:3000"
+    volumes:
+      - ./helpdesk.db:/app/helpdesk.db
+      - ./secret.key:/app/secret.key:ro
+      - ./uploads:/app/uploads
+      - ./backups:/app/backups
+      - ./backup-status.json:/app/backup-status.json
+      - ./backup-config.json:/app/backup-config.json
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DB: /app/helpdesk.db

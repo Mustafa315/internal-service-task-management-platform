@@ -1,0 +1,14 @@
+node_modules/
+backups/
+uploads/
+*.db
+*.sqlite
+*.sqlite3
+secret.key
+.env
+.env.*
+!.env.example
+old files/
+~$*
+backup-config.json
+backup-status.json

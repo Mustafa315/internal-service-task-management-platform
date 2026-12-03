@@ -1,0 +1,113 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Internal Service &amp; Task Management Platform</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#1d2330;--mu:#6b7280;--bd:#e2e5ea;--ac:#F39A45;--act:#b45f06;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#13161c;--card:#1c2029;--tx:#e8eaf0;--mu:#9aa3b2;--bd:#2d3340;--ac:#F39A45;--act:#F39A45}}
+*{box-sizing:border-box}body{margin:0;font:15px system-ui,sans-serif;background:var(--bg);color:var(--tx)}
+header{display:flex;gap:16px;align-items:center;padding:10px 20px;background:var(--card);border-bottom:1px solid var(--bd);flex-wrap:wrap;position:relative}
+header a{color:var(--tx);text-decoration:none;padding:4px 2px}header a.on{color:var(--act);font-weight:600;border-bottom:2px solid var(--ac)}input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid var(--ac);outline-offset:1px}.card{overflow-x:auto}@media(max-width:600px){header{gap:8px}main{margin:10px auto}}header .sp{flex:1}
+main{max-width:1100px;margin:20px auto;padding:0 16px}.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:16px;margin-bottom:16px}
+input,select,textarea,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--bd);border-radius:6px;padding:7px 10px}
+textarea{width:100%;min-height:110px}label{display:block;margin:10px 0 4px;color:var(--mu);font-size:13px}.row input:not([type=file]),.full{width:100%}
+button{cursor:pointer}button.p{background:var(--ac);color:#1b1b1b;border-color:var(--ac)}button.s{padding:3px 8px;font-size:13px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--bd);vertical-align:top}th{font-size:12px;color:var(--mu);text-transform:uppercase}
+tr.k{cursor:pointer}tr.k:hover{background:color-mix(in srgb,var(--ac) 8%,transparent)}.mu{color:var(--mu);font-size:13px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}.tabs button.on{background:var(--ac);color:#1b1b1b;border-color:var(--ac)}
+.b{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;background:var(--bd)}.open{background:#dbeafe;color:#1e40af}.inprogress{background:#fef3c7;color:#92400e}
+.resolved,.closed{background:#d1fae5;color:#065f46}.urgent,.high{background:#fee2e2;color:#991b1b}.un{background:#ede9fe;color:#5b21b6}
+.cm{padding:10px 0;border-bottom:1px solid var(--bd)}.ev{color:var(--mu);font-style:italic;font-size:13px;padding:6px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+#nb{position:absolute;right:16px;top:50px;width:340px;max-height:380px;overflow:auto;z-index:9}.nt{padding:8px;border-bottom:1px solid var(--bd);cursor:pointer}.nt.u{font-weight:600}
+.dot{background:#dc2626;color:#fff;border-radius:99px;padding:0 6px;font-size:12;margin-left:3px}.login{max-width:340px;margin:12vh auto}
+</style><link rel="stylesheet" href="theme.css"></head><body><div id="app"></div><script src="v2.js"></script><script src="v2tasks.js"></script><script>
+const app=document.getElementById('app'),$=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const dt=s=>new Date(s.replace(' ','T')+'Z').toLocaleString();
+let me=null,depts=[],unread=0,ls={view:null,dept:'',q:''};
+async function api(u,o={}){if(o.body&&!(o.body instanceof FormData)){o.body=JSON.stringify(o.body);o.headers={'Content-Type':'application/json'}}
+ const r=await fetch('/api'+u,o),j=await r.json().catch(()=>({}));
+ if(!r.ok){if(r.status===401&&u!=='/login'){me=null;render()}throw new Error(j.error||'Error')}return j}
+const send=(m,u,b)=>api(u,{method:m,body:b});
+addEventListener('unhandledrejection',e=>{e.preventDefault();alert(e.reason.message)});
+const bd=(s)=>`<span class="b ${esc(s).toLowerCase().replace(/ /g,'')}">${esc(s)}</span>`;
+const opts=(a,v)=>a.map(x=>`<option ${x==v?'selected':''}>${x}</option>`).join('');
+const deptOpts=(v,all)=>`<option value="">${all||'— none —'}</option>`+depts.filter(d=>d.active||d.id==v).map(d=>`<option value="${d.id}" ${d.id==v?'selected':''}>${esc(d.name)}</option>`).join('');
+async function boot(){try{me=await api('/me');depts=await api('/departments')}catch{}render();setInterval(poll,15000);V2.notes.start()}
+async function poll(){if(!me)return;try{
+ if(!document.activeElement.matches('input,select,textarea')){if(location.hash==='#/tasks')Tasks.refresh();else if(location.hash==='#/tickets')loadList();else if(['','#/'].includes(location.hash))V2.dash()}}catch{}}
+function render(){
+ if(!me){V2.notes.reset();app.innerHTML=`<div class="card login"><h2>Internal Service &amp; Task Management Platform sign in</h2><label>Email</label><input id="e" class="full" type="text" autocomplete="username"><label>Password</label><div style="display:flex;gap:6px"><input id="p" class="full" type="password" autocomplete="current-password"><button class="s" id="eye" type="button">👁</button></div>
+  <p><button class="p" id="go">Sign in</button></p></div>`;
+  const go=async()=>{me=await send('POST','/login',{email:$('#e').value,password:$('#p').value});depts=await api('/departments');render()};
+  $('#go').onclick=go;$('#p').addEventListener('keydown',e=>{if(e.key==='Enter')go()});$('#eye').onclick=()=>{const p=$('#p');p.type=p.type==='password'?'text':'password'};return}
+ const h=location.hash||'#/',A=me.role==='admin';
+ app.innerHTML=V2.shell(h,A);V2.shellInit();
+ $('#out').onclick=async()=>{await send('POST','/logout');me=null;render()};
+ $('#pw').onclick=async()=>{const c=prompt('Current password');if(!c)return;const p=prompt('New password (8+ chars)');if(p){await send('POST','/me/password',{current:c,password:p});alert('Password changed')}};
+ V2.notes.bind();
+ if(h==='#/new')newView();else if(h==='#/admin'&&A)adminView();else if(h.startsWith('#/t/'))detail(h.slice(4));else if(h==='#/tickets')listView();else V2.route(h,A)}
+addEventListener('hashchange',render);
+
+// ---- ticket list
+function listView(){const A=me.role==='admin';if(ls.view===null)ls.view=A?'unassigned':'';
+ $('#m').innerHTML=`<div class="card"><div class="tabs" id="tabs"></div><div class="row" style="display:flex;gap:8px;margin-bottom:10px">
+  <input id="q" placeholder="Search tickets…" value="${esc(ls.q)}">${A?`<select id="d">${deptOpts(ls.dept,'All departments')}</select>`:''}</div><div id="tbl"></div></div>`;
+ $('#q').oninput=e=>{ls.q=e.target.value;loadList()};if(A)$('#d').onchange=e=>{ls.dept=e.target.value;loadList()};loadList()}
+async function loadList(){const A=me.role==='admin',d=await api(`/tickets?view=${ls.view}&dept=${ls.dept}&q=${encodeURIComponent(ls.q)}`);if(!$('#tabs'))return;
+ const T=A?[['','All'],['open','Open'],['unassigned','Unassigned'],['overdue','Overdue'],['mine','Assigned to me'],['others','Assigned to others'],['working','In progress'],['done','Completed']]:[['','All'],['active','Active'],['created','Created by me'],['mine','Assigned to me'],['done','Completed']];
+ $('#tabs').innerHTML=T.map(([k,l])=>`<button class="${ls.view===k?'on':''}" data-v="${k}">${l}${A&&k&&d.counts?` (${d.counts[k]})`:''}</button>`).join('');
+ $('#tabs').querySelectorAll('button').forEach(b=>b.onclick=()=>{ls.view=b.dataset.v;loadList()});
+ $('#tbl').innerHTML=d.tickets.length?`<table><tr><th>#</th><th>Title</th><th>Requester</th><th>Category</th><th>Priority</th><th>Status</th><th>Assigned to</th><th>Updated</th></tr>`+
+  d.tickets.map(t=>`<tr class="k" onclick="location.hash='#/t/${t.id}'"><td>${t.id}</td><td>${esc(t.title)}</td><td>${esc(t.creator_name)}<div class="mu">${esc(t.department||'')}</div></td>
+  <td>${esc(t.category)}</td><td>${bd(t.priority)}</td><td>${bd(t.status)}</td><td>${t.assignee_name?esc(t.assignee_name):'<span class="b un">Unassigned</span>'}</td><td class="mu">${dt(t.updated_at)}</td></tr>`).join('')+'</table>':'<p class="mu">No tickets here.</p>'}
+
+// ---- new ticket
+function newView(mode){mode=mode||'it';$('#m').innerHTML=Tasks.chooser(mode)+'<div id="wfb"></div>';if(mode==='task')return Tasks.form($('#wfb'));itForm()}
+function itForm(){$('#wfb').innerHTML=`<div class="card"><h2>New IT support ticket</h2><p class="notice">Sent to the IT department.</p><div class="grid"><div><label>Category</label><select id="c" class="full">${opts(['Issue','Consultation','Request','Other'])}</select></div>
+ <div><label>Priority (optional)</label><select id="pr" class="full">${opts(['Low','Normal','High','Urgent'],'Normal')}</select></div></div>
+ <label>Title</label><input id="t" class="full" maxlength="200"><label>Description</label><textarea id="ds"></textarea><label>Attachments (up to 5, 10MB each)</label><input type="file" id="f" multiple>
+ <p><button class="p" id="sb">Submit ticket</button></p></div>`;
+ $('#sb').onclick=async()=>{const f=new FormData();f.append('category',$('#c').value);f.append('priority',$('#pr').value);f.append('title',$('#t').value);f.append('description',$('#ds').value);
+  [...$('#f').files].forEach(x=>f.append('files',x));const r=await send('POST','/tickets',f);location.hash='#/t/'+r.id}}
+
+// ---- ticket detail
+async function detail(id){const d=await api('/tickets/'+id),t=d.ticket,c=d.can,as=c.assign?await api('/assignees'):[];
+ $('#m').innerHTML=`<p><a href="#/tickets">← Back</a></p><div class="card"><h2>#${t.id} ${esc(t.title)}</h2>
+ <p>${bd(t.status)} ${bd(t.priority)} <span class="b">${esc(t.category)}</span></p>
+ <div class="grid mu"><div>Requester<br><b>${esc(t.creator_name)}</b></div><div>Department<br><b>${esc(t.department||'—')}</b></div><div>Assigned to<br><b>${t.assignee_name?esc(t.assignee_name):'Unassigned'}</b></div><div>Created<br><b>${dt(t.created_at)}</b></div></div>
+ <p style="white-space:pre-wrap">${esc(t.description)}</p>
+ ${d.attachments.length?'<p>'+d.attachments.map(a=>`<a href="/api/attachments/${a.id}">📎 ${esc(a.name)}</a>`).join(' &nbsp; ')+'</p>':''}
+ ${c.statuses.length||c.priority||c.assign?`<hr><div class="grid">
+  ${c.statuses.length?`<div><label>Status</label><select id="st" class="full">${opts([...new Set([t.status,...c.statuses])],t.status)}</select></div>`:''}
+  ${c.priority?`<div><label>Priority</label><select id="pp" class="full">${opts(['Low','Normal','High','Urgent'],t.priority)}</select></div>`:''}
+  ${c.assign?`<div><label>Assignee (optional)</label><select id="as" class="full"><option value="">Unassigned</option>${as.map(u=>`<option value="${u.id}" ${u.id==t.assignee_id?'selected':''}>${esc(u.name)}${u.id==me.id?' (me)':''}</option>`).join('')}</select></div>`:''}</div>`:''}
+ </div><div class="card"><h3>Activity</h3>${d.comments.map(x=>x.kind==='event'?`<div class="ev">${esc(x.user_name)}: ${esc(x.body)} · ${dt(x.created_at)}</div>`:
+  `<div class="cm"><b>${esc(x.user_name)}</b> <span class="mu">${dt(x.created_at)}</span><div style="white-space:pre-wrap">${esc(x.body)}</div></div>`).join('')||'<p class="mu">No activity yet.</p>'}
+ <label>Reply</label><textarea id="rb"></textarea><p><input type="file" id="rf" multiple> <button class="p" id="rs">Send reply</button></p></div>`;
+ const patch=(k,v)=>async()=>{await send('PATCH','/tickets/'+id,{[k]:v()});detail(id)};
+ if($('#st'))$('#st').onchange=patch('status',()=>$('#st').value);if($('#pp'))$('#pp').onchange=patch('priority',()=>$('#pp').value);
+ if($('#as'))$('#as').onchange=patch('assignee_id',()=>$('#as').value||null);
+ $('#rs').onclick=async()=>{const f=new FormData();f.append('body',$('#rb').value);[...$('#rf').files].forEach(x=>f.append('files',x));await send('POST',`/tickets/${id}/comments`,f);detail(id)}}
+
+// ---- admin: departments + users
+async function adminView(){const us=await api('/users');depts=await api('/departments');
+ $('#m').innerHTML=`<div class="card"><h2>Departments</h2><table>${depts.map(d=>`<tr><td>${esc(d.name)} ${d.active?'':'<span class="b">inactive</span>'}</td><td style="text-align:right">
+  <button class="s" data-r="${d.id}">Rename</button> <button class="s" data-a="${d.id}">${d.active?'Deactivate':'Activate'}</button></td></tr>`).join('')}</table>
+  <p><input id="dn" placeholder="New department"> <button class="p" id="da">Add</button></p></div>
+ <div class="card"><h2>Users</h2><table><tr><th>Name</th><th>Login email</th><th>Notification email</th><th>Department</th><th>Role</th><th title="Can assign internal tasks inside their department">Dept. manager</th><th></th></tr>${us.map(u=>`<tr><td>${esc(u.name)} ${u.active?'':'<span class="b">inactive</span>'}</td><td>${esc(u.email)}</td><td><input data-un="${u.id}" value="${esc(u.notify_email||'')}" placeholder="same as login" style="width:200px"></td>
+  <td><select data-ud="${u.id}">${deptOpts(u.department_id)}</select></td><td><select data-ur="${u.id}">${opts(['employee','admin'],u.role)}</select></td>
+  <td><input type="checkbox" data-um="${u.id}" ${u.is_manager?'checked':''} ${u.department_id?'':'disabled title="Assign a department first"'}></td>
+  <td><button class="s" data-ua="${u.id}" data-v="${u.active}">${u.active?'Deactivate':'Activate'}</button> <button class="s" data-up="${u.id}">Reset password</button></td></tr>`).join('')}</table>
+  <h3>Add user</h3><div class="grid"><input id="un" placeholder="Name"><input id="ue" placeholder="Login email"><input id="une" placeholder="Notification email (optional)"><input id="upw" type="password" placeholder="Password (8+)"><select id="udp">${deptOpts('')}</select><select id="url">${opts(['employee','admin'])}</select><label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" id="umg"> Department manager</label></div>
+  <p><button class="p" id="uadd">Create user</button></p></div>`;
+ const m=$('#m'),on=(s,f)=>m.querySelectorAll(s).forEach(f);
+ $('#da').onclick=async()=>{await send('POST','/departments',{name:$('#dn').value});adminView()};
+ on('[data-r]',b=>b.onclick=async()=>{const n=prompt('New name');if(n){await send('PATCH','/departments/'+b.dataset.r,{name:n});adminView()}});
+ on('[data-a]',b=>b.onclick=async()=>{const d=depts.find(x=>x.id==b.dataset.a);await send('PATCH','/departments/'+d.id,{active:!d.active});adminView()});
+ on('[data-ud]',s=>s.onchange=()=>send('PATCH','/users/'+s.dataset.ud,{department_id:s.value||null}));
+ on('[data-un]',i=>i.onchange=async()=>{try{await send('PATCH','/users/'+i.dataset.un,{notify_email:i.value.trim()});i.style.outline='2px solid #16a34a'}catch(e){alert(e.message);adminView()}});
+ on('[data-um]',c=>c.onchange=async()=>{try{await send('PATCH','/users/'+c.dataset.um,{is_manager:c.checked})}finally{adminView()}});
+ on('[data-ur]',s=>s.onchange=async()=>{try{await send('PATCH','/users/'+s.dataset.ur,{role:s.value})}finally{adminView()}});
+ on('[data-ua]',b=>b.onclick=async()=>{await send('PATCH','/users/'+b.dataset.ua,{active:b.dataset.v!=='1'});adminView()});
+ on('[data-up]',b=>b.onclick=async()=>{const p=prompt('New password (8+ chars)');if(p){await send('PATCH','/users/'+b.dataset.up,{password:p});alert('Updated')}});
+ $('#uadd').onclick=async()=>{await send('POST','/users',{name:$('#un').value,email:$('#ue').value,notify_email:$('#une').value,password:$('#upw').value,department_id:$('#udp').value||null,role:$('#url').value,is_manager:$('#umg').checked});adminView()}}
+boot();
+</script></body></html>
